@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reduce } from '../public/core.js';
-import { shortNames, sequence, capCards, cardOptions, fitCardsToEntry, deckFit, scoreRound, computeRound, isAllAlone, minBid, summarize, cardsFor, bidBalance, tricksTotal, presetRules, matchPreset, playerProblem, sanitizeRules } from '../public/rules.js';
+import { shortNames, sequence, capCards, cardOptions, fitCardsToEntry, deckFit, scoreRound, computeRound, isAllAlone, minBid, summarize, cardsFor, bidBalance, tricksTotal, presetRules, matchPreset, presetFamily, playerProblem, sanitizeRules } from '../public/rules.js';
 
 const players = (...names) => names.map((n) => ({ id: `ev-${n}`, type: 'addPlayer', pid: n, name: n.toUpperCase() }));
 const game = (preset, pids, rules = {}, extra = {}) => ({ id: 'ev-g', type: 'newGame', gid: 'g', name: preset, rules: { ...presetRules(preset), ...rules }, players: pids, at: 1, ...extra });
@@ -251,4 +251,20 @@ test('short names: initials, unique, only for long names', () => {
   assert.equal(shortNames(['Ola Nordmann', 'A', 'B', 'C']).at(0), 'ON'); // 12 > 10
   assert.equal(shortNames(['Magnus', 'A', 'B', 'C', 'D', 'E', 'F', 'G']).at(0), 'Ma'); // 8 players: limit 5
   assert.equal(shortNames(['Magnus', 'A']).at(0), 'Magnus');
+});
+
+test('a preset capped to fit the deck is still that preset', () => {
+  const capped = capCards(presetRules('selbuvist'), 8);
+  assert.equal(matchPreset(capped), null);
+  assert.equal(presetFamily(capped), 'selbuvist');
+  assert.equal(presetFamily(presetRules('amerikaner')), 'amerikaner');
+  // Any other change makes it own rules.
+  assert.equal(presetFamily({ ...capped, hitBase: 5 }), null);
+});
+
+test('roundTotal: a non-negative number, 0 by default', () => {
+  assert.equal(presetRules('free').roundTotal, 0);
+  assert.equal(sanitizeRules({ roundTotal: 26 }).roundTotal, 26);
+  assert.equal(sanitizeRules({ roundTotal: -5 }).roundTotal, 0);
+  assert.equal(sanitizeRules({ roundTotal: 'x' }).roundTotal, undefined);
 });
