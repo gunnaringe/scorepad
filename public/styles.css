@@ -392,6 +392,8 @@ a.card:active { transform: scale(.99); }
 }
 .preset.on { background: var(--accent); color: var(--accent-ink); }
 .preset.own { cursor: default; }
+/* A rule set saved on this device. */
+.preset.saved:not(.on) { box-shadow: inset 0 0 0 2px var(--line); }
 .rules-card { display: grid; gap: .6rem; }
 .rules-summary { margin: 0; padding-left: 1.2rem; display: grid; gap: .2rem; }
 .dlg .rules-summary { color: var(--ink); }
@@ -521,8 +523,8 @@ table.score {
 .score .sum-row td.lead { background: var(--lead); }
 .score .empty-row td { padding: 2em 1em; color: var(--muted); font-style: italic; }
 .rank {
-  display: inline-grid; place-items: center; width: 1.3em; height: 1.3em; margin-left: .25em;
-  border-radius: 50%; font-size: .72em; font-weight: 700; vertical-align: .2em;
+  display: inline-grid; place-items: center; width: 1.45em; height: 1.45em; margin-left: .25em;
+  border-radius: 50%; font-size: .8em; font-weight: 700; vertical-align: .15em;
   background: var(--chip); color: var(--muted);
 }
 .rank.r1 { background: var(--gold); color: #3a2618; box-shadow: 0 0 10px rgb(233 165 58 / .7); }
@@ -754,13 +756,6 @@ body[data-view="dash"] { overflow: hidden; }
   background-repeat: repeat-x, repeat-x, no-repeat, repeat;
 }
 @media (max-height: 500px) { [data-theme="cozy"] .game-info { padding-bottom: calc(.2rem + 6px); } }
-/* Waffle texture on the sticky header and totals of the score table. */
-[data-theme="cozy"] .score thead th,
-[data-theme="cozy"] .score .sum-row td,
-[data-theme="cozy"] .score .rn {
-  background: var(--waffle), var(--paper-head);
-}
-[data-theme="cozy"] .score .sum-row td.lead { background: var(--waffle), var(--lead); }
 [data-theme="cozy"] .btn.primary:not(:disabled):not(.is-disabled) {
   background: linear-gradient(180deg, #c53246, #a11f33);
   box-shadow: 0 2px 0 #7d1626, inset 0 1px 0 rgb(255 255 255 / .2);
@@ -900,7 +895,7 @@ body[data-view="dash"] { overflow: hidden; }
 .sheet-foot .btn.big { min-height: 3rem; }
 .summary { min-height: 2.5em; font-size: .9rem; line-height: 1.25; }
 .entry-list { gap: .1rem; }
-.entry { padding: .2rem 0; gap: .4rem; }
+.entry { padding: .2rem .2rem .2rem .55rem; gap: .4rem; }
 .entry.col { gap: .1rem; }
 .pl { font-size: .95rem; }
 .nchips { gap: .22rem; padding: 1px 0; }
@@ -913,8 +908,9 @@ body[data-view="dash"] { overflow: hidden; }
 .slot.pchips { align-items: flex-start; }
 .hint-line { margin: .1rem 0 .25rem; }
 .star-row { margin-top: .3rem; }
-/* The marker for the next row must not move the name sideways. */
-.entry.next, .entry.missing { padding-left: .2rem; padding-right: .2rem; }
+/* Every row has room for the next-row marker, so it neither covers the name
+   nor moves it sideways. */
+.entry.next, .entry.missing { padding-left: .55rem; padding-right: .2rem; }
 .override summary { min-height: 2.4rem; }
 .override-row .num { width: 5rem; }
 
@@ -1065,3 +1061,23 @@ body[data-view="dash"] { overflow: hidden; }
   background-image: var(--paper-tex), linear-gradient(180deg, #f9ebc9, #f3dfb4);
 }
 [data-theme="hytte"] .score .sum-row td.lead { background-image: var(--paper-tex), linear-gradient(180deg, #fff0c4, #fddf9a); }
+
+/* Missed bids: a faint tint as well as the red bid and ✗, readable at a
+   glance and without telling red from green. */
+.score tbody tr td.miss, .score tbody tr:nth-child(even) td.miss { background-color: color-mix(in srgb, var(--miss) 12%, var(--paper)); }
+.score td .hm { font-weight: 700; }
+
+/* Kos: plain paper behind the sticky names and totals (the waffle made the
+   most important numbers hard to read). */
+[data-theme="cozy"] :is(.score thead th, .score .sum-row td, .score .rn) { background-image: var(--paper-tex); }
+
+/* Small phones (iPhone SE, 320 px): the score stepper must fit, ± included
+   (it's the only minus on an iPhone number pad). */
+@media (max-width: 359px) {
+  .stepper { gap: .2rem; }
+  .step { width: 2.2rem; height: 2.2rem; }
+  .stepper .num { width: 3.5rem; }
+}
+
+/* The min-bid stepper needs room for "Ingen"/"None" between its buttons. */
+.rule-group > .num-field:has(.mini-stepper) { grid-column: span 3; }

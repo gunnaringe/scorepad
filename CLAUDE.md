@@ -42,6 +42,16 @@ don't reuse its names, D1 database or rate-limit namespace (`1001`).
   `ruleFields()` and a line in `rulesSummary()`. `sanitizeRules()` enforces
   types, enums and ranges. Rules can change mid-game (`updateGame`, the same
   form at `#/s/:sid/g/:gid/edit`) and every round is rescored.
+  `presetFamily()` also recognises a preset whose card numbers were only
+  capped to fit the deck (Selbuwhist for six keeps its name). Number rules
+  where 0 means "none" (`target`, `roundTotal`; `ZERO_NONE` in `app.js`) show
+  an empty field with "Ingen" as placeholder.
+- **Saved rule sets** (`scorepad-rulesets-v1`, this device only): own rules
+  saved under the game's name ("Lagre reglene"), offered as chips after the
+  presets, removable in Settings. They go through `sanitizeRules()` when used.
+- **Round total** (`roundTotal`, Poeng only): what each round should add up
+  to. A different sum is a warning in the sheet, never a block (some games
+  have rounds that break it).
 - **Cards per round** (`cards`): `none` | `fixed` (`cardsFixed`) | `varies`
   (`cardsFrom` → `cardsTurn` → `cardsTo`, one card at a time, the turning
   card played twice; `cardsTo == cardsTurn` = one way) | `deck` (52 ÷
@@ -93,7 +103,13 @@ don't reuse its names, D1 database or rate-limit namespace (`1001`).
   The info line has a fixed two-line height, the sheet summary reserves two
   lines, and the Amerikaner partner buttons are always rendered (grey until a
   kurtier is picked, the kurtier's own spot kept as a gap). The "next row"
-  marker is a box-shadow, never padding. Keep it that way when adding UI.
+  marker is a box-shadow, never padding; every `.entry` row keeps left
+  padding for it so it doesn't cover the name. Keep it that way when adding UI.
+- **Small phones:** check sheets at 320 px (iPhone SE). Below 360 px the
+  score stepper shrinks so ± (the only minus on an iPhone number pad) fits.
+- **Table display:** missed bids get a tint and ✗ as well as red (not colour
+  alone). "Vis løpende sum" in the game menu (`settings.running`, per device)
+  shows running totals with the round's points underneath.
 - **Compact forms:** number rules are label-above fields in a 6-column grid
   (`.rule-group`), switches and pick lists take a row; hints are collected
   under the group. The min bid is our own `.mini-stepper`, not a `<select>`.

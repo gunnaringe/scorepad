@@ -13,6 +13,7 @@ const K_SESSION = (id) => `scorepad-session-v1-${id}`;
 const K_SETTINGS = 'scorepad-settings-v1';
 const K_PLAYERS = 'scorepad-players-v1';
 const K_DEVICE = 'scorepad-device-v1';
+const K_RULESETS = 'scorepad-rulesets-v1';
 
 const read = (key, fallback) => {
   try {
@@ -67,6 +68,23 @@ export function forgetPlayer(name) {
   write(K_PLAYERS, all);
 }
 
+// --- Saved rule sets (this device only) ----------------------------------------
+//
+// Own rules under a name ("Plump hos oss"), offered next to the presets. Rules
+// go through sanitizeRules() when they're used, like any other rules.
+
+export const ruleSets = () => read(K_RULESETS, []).filter((x) => x && typeof x.name === 'string' && x.rules && typeof x.rules === 'object');
+
+export function saveRuleSet(name, rules) {
+  const key = name.toLocaleLowerCase();
+  write(K_RULESETS, [{ name, rules }, ...ruleSets().filter((x) => x.name.toLocaleLowerCase() !== key)].slice(0, 20));
+}
+
+export function forgetRuleSet(name) {
+  const key = name.toLocaleLowerCase();
+  write(K_RULESETS, ruleSets().filter((x) => x.name.toLocaleLowerCase() !== key));
+}
+
 // --- Device ------------------------------------------------------------------
 
 export function deviceId() {
@@ -87,7 +105,7 @@ export function deviceLabel(ua = navigator.userAgent) {
 // --- Everything ----------------------------------------------------------------
 
 // Every key this app writes starts with "scorepad-": sessions, settings,
-// recent players, device id, hints, the round-sheet draft.
+// recent players, saved rule sets, device id, hints, the round-sheet draft.
 export function clearAll() {
   for (const key of Object.keys(localStorage)) if (key.startsWith('scorepad-')) localStorage.removeItem(key);
 }
@@ -143,13 +161,15 @@ export class Live {
   constructor(rec, onChange) {
     this.rec = rec;
     this.onChange = onChange;
-    this.status = 'offline'; // offline | connecting | online
+    // A shared session starts as "connecting": it connects at once, and
+    // "offline" would flash its "changes are sent later" warning on every load.
+    this.status = rec.code && !rec.expired ? 'connecting' : 'offline'; // offline | connecting | online
     this.devices = [];
     this.ws = null;
     this.retry = 0;
     this.closed = false;
     this.recompute();
-    if (this.shared) this.connect();
+    if (this.shared) this.connect(true);
     this.wake = () => {
       if (this.shared && this.status === 'offline' && document.visibilityState === 'visible') this.connect(true);
     };

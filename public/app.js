@@ -11,7 +11,7 @@
 // turned into a local session record, then a hash route.
 
 import {
-  DEFAULT_RULES, PRESET_IDS, presetRules, rulesOf, matchPreset, sanitizeRules, playerProblem,
+  DEFAULT_RULES, PRESET_IDS, presetRules, rulesOf, matchPreset, presetFamily, sanitizeRules, playerProblem,
   sequence, capCards, cardOptions, fitCardsToEntry, shortNames,
   summarize, cardsFor, tricksTotal, teamTricks, minBid, scoreRound, computeRound, bidBalance, dealerFor, isAllAlone,
 } from './rules.js';
@@ -281,7 +281,7 @@ function renderHome() {
         <section class="card join">
           <h2><label for="join-code">${tt('home.join')}</label></h2>
           <form id="join-form" class="row">
-            <input id="join-code" class="code-input" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="K7QX4M" aria-describedby="join-error">
+            <input id="join-code" class="code-input" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123" aria-describedby="join-error">
             <button class="btn">${tt('home.joinBtn')}</button>
           </form>
           <p class="field-error" id="join-error" role="alert" hidden></p>
@@ -381,9 +381,20 @@ function renderSession() {
 
 // What an unnamed game is called: its preset, or "Own rules".
 const suggestedName = (rules) => {
-  const p = matchPreset(rules);
+  const saved = savedMatch(rules);
+  if (saved) return saved.name;
+  const p = presetFamily(rules);
   return p ? t(`preset.${p}`) : t('rules.ownName');
 };
+
+// The saved rule set these rules are, unchanged, if any.
+function savedMatch(rules) {
+  const r = { ...DEFAULT_RULES, ...rules };
+  return store.ruleSets().find((x) => {
+    const s = { ...DEFAULT_RULES, ...sanitizeRules(x.rules) };
+    return Object.keys(DEFAULT_RULES).every((k) => s[k] === r[k]);
+  }) ?? null;
+}
 
 // Names the app made up (in either language) aren't carried over: an empty
 // name follows the rules when another preset is picked.
@@ -443,6 +454,7 @@ function rulesSummary(r) {
     if (r.minBid > 1) lines.push(t('sum.minBid', { n: r.minBid }));
     if (r.allAlone) lines.push(r.allAlonePoints > 0 ? t('sum.allAlonePts', { n: r.allAlonePoints }) : t('sum.allAlone'));
   }
+  if (r.entry === 'scores' && r.roundTotal > 0) lines.push(t('sum.roundTotal', { n: r.roundTotal }));
   if (r.target > 0) lines.push(t('sum.target', { n: r.target }));
   lines.push(t(r.lowWins ? 'sum.low' : 'sum.high'));
   return lines;
@@ -458,6 +470,7 @@ function compactSummary(r) {
   }
   if (r.entry === 'contract') parts.push(t(r.fail === 'zero' ? 'cs.fail0' : 'cs.failMinus'));
   if (r.entry === 'contract' && r.minBid > 1) parts.push(t('cs.minBid', { n: r.minBid }));
+  if (r.entry === 'scores' && r.roundTotal > 0) parts.push(t('cs.roundTotal', { n: r.roundTotal }));
   if (r.target > 0) parts.push(t('cs.target', { n: r.target }));
   if (r.lowWins) parts.push(t('cs.low'));
   return parts.join(' · ');
@@ -471,6 +484,8 @@ const SOURCES = {
 // Rule editor fields. Numbers are compact (label above), switches and
 // pick lists take a full row. Hints are collected under the group.
 const HALF_WIDE = new Set(['doubleKurtier', 'halfPartner']);
+// Number rules where 0 means "none": the field is empty instead of "0".
+const ZERO_NONE = new Set(['target', 'roundTotal']);
 
 function ruleField(key) {
   const r = draft.rules;
@@ -490,7 +505,8 @@ function ruleField(key) {
       </div></div>`;
   }
   if (typeof def === 'number') {
-    return `<label class="num-field"><span>${label}</span><input type="number" inputmode="numeric" class="num" data-rule="${key}" value="${r[key]}"></label>`;
+    const none = ZERO_NONE.has(key);
+    return `<label class="num-field"><span>${label}</span><input type="number" inputmode="numeric" class="num" data-rule="${key}" value="${none && !r[key] ? '' : r[key]}"${none ? ` placeholder="${tt('rule.minBid.none')}"` : ''}></label>`;
   }
   const opts = { entry: ['scores', 'bids', 'contract'], cards: cardOptions(r.entry), fail: ['minus', 'zero'] }[key];
   return `<div class="field-col" role="group" aria-label="${label}"><span>${label}</span><div class="segmented">${opts.map((o) =>
@@ -505,6 +521,7 @@ function ruleFields() {
   if (r.entry !== 'scores') {
     groups.push(['cards', ...({ fixed: ['cardsFixed'], varies: ['cardsFrom', 'cardsTurn', 'cardsTo'] }[r.cards] ?? [])]);
   }
+  if (r.entry === 'scores') groups.push(['roundTotal']);
   if (r.entry === 'bids') groups.push(['hitBase', 'hitPerTrick', 'missPerTrick', 'trickPoints']);
   if (r.entry === 'contract') groups.push(['fail'], ['othersPerTrick', 'minBid'], ['doubleKurtier', 'halfPartner'], ['allAlone', ...(r.allAlone ? ['allAlonePoints'] : [])]);
   groups.push(['target', 'lowWins']);
@@ -515,7 +532,12 @@ function renderNew() {
   if (!draft) initDraft();
   const r = draft.rules;
   const editing = !!draft.edit;
-  const preset = matchPreset(r);
+  const exact = matchPreset(r);
+  const saved = savedMatch(r);
+  const sets = store.ruleSets();
+  // A preset capped to fit the deck is still that preset, but its rules are
+  // spelled out since they differ.
+  const preset = saved ? null : presetFamily(r);
   const n = draft.players.length;
   const problem = playerProblem(r, n);
   const chips = candidates().slice(0, 14);
@@ -537,13 +559,14 @@ function renderNew() {
           <h2>${tt('new.rules')}</h2>
           <div class="presets" role="radiogroup" aria-label="${tt('new.presets')}">
             ${PRESET_IDS.map((id) => `<button type="button" role="radio" aria-checked="${id === preset}" class="preset${id === preset ? ' on' : ''}" data-preset="${id}">${esc(t(`preset.${id}`))}</button>`).join('')}
-            ${preset ? '' : `<span class="preset own on" role="radio" aria-checked="true">${tt('rules.own')}</span>`}
+            ${sets.map((x, i) => `<button type="button" role="radio" aria-checked="${x.name === saved?.name}" class="preset saved${x.name === saved?.name ? ' on' : ''}" data-ruleset="${i}">${esc(x.name)}</button>`).join('')}
+            ${preset || saved ? '' : `<span class="preset own on" role="radio" aria-checked="true">${tt('rules.own')}</span>`}
           </div>
           <div class="card rules-card">
-            ${preset ? '' : `<p class="rules-compact">${esc(compactSummary(r))}</p>`}
+            ${exact ? '' : `<p class="rules-compact">${esc(compactSummary(r))}${saved ? '' : ` <button type="button" class="link inline" id="save-rules">${tt('rules.save')}</button>`}</p>`}
             <details class="rules-editor"${draft.open ? ' open' : ''}>
               <summary>${tt('new.customize')}</summary>
-              ${preset ? '' : `<ul class="rules-summary">${rulesSummary(r).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`}
+              ${exact ? '' : `<ul class="rules-summary">${rulesSummary(r).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`}
               ${SOURCES[preset] ? `<p class="small muted">${SOURCES[preset]}</p>` : ''}
               ${ruleFields()}
             </details>
@@ -603,7 +626,10 @@ function addDraftPlayer(raw) {
   const name = raw.trim().slice(0, 40);
   if (!name) return;
   const key = name.toLocaleLowerCase();
-  if (draft.players.some((p) => p.name.toLocaleLowerCase() === key)) return;
+  if (draft.players.some((p) => p.name.toLocaleLowerCase() === key)) {
+    toast(t('new.nameTaken', { name }));
+    return;
+  }
   const s = state();
   const existing = s.playerOrder.find((pid) => s.players[pid].name.toLocaleLowerCase() === key);
   draft.players.push({ pid: existing ?? null, name: existing ? s.players[existing].name : name });
@@ -629,6 +655,23 @@ function wireNew() {
     if (!b) return;
     if (b.dataset.preset) {
       draft.rules = presetRules(b.dataset.preset);
+      rerenderNew();
+    } else if (b.dataset.ruleset) {
+      const x = store.ruleSets()[+b.dataset.ruleset];
+      if (!x) return;
+      draft.rules = fitCardsToEntry({ ...DEFAULT_RULES, ...sanitizeRules(x.rules) });
+      if (autoName(draft.name.trim()) || store.ruleSets().some((y) => y.name === draft.name.trim())) draft.name = x.name;
+      rerenderNew();
+    } else if (b.id === 'save-rules') {
+      // Saved under the game's name, so there's no extra name prompt.
+      const name = draft.name.trim();
+      if (!name || autoName(name)) {
+        toast(t('rules.saveName'));
+        $('#gname').focus();
+        return;
+      }
+      store.saveRuleSet(name, draft.rules);
+      toast(t('rules.saved', { name }));
       rerenderNew();
     } else if (b.dataset.add) {
       addDraftPlayer(b.dataset.add);
@@ -794,7 +837,8 @@ function saveEdit() {
 
 // --- Game table ------------------------------------------------------------------
 
-function cellHtml(game, row, pid) {
+// run: the running total after this row, when the table shows those.
+function cellHtml(game, row, pid, run) {
   const r = row.round;
   let sub = '';
   if (r.contract) {
@@ -805,9 +849,18 @@ function cellHtml(game, row, pid) {
     sub = `${tt('table.bid')} ${r.bids[pid]}`;
   }
   if (!row.scores) return `<td class="pending"><span class="sub">${sub || '·'}</span></td>`;
-  const v = row.scores[pid] ?? 0;
+  const pts = row.scores[pid] ?? 0;
+  const v = run ?? pts;
   let cls = v < 0 ? 'neg' : '';
-  if (r.bids && r.tricks) cls += r.bids[pid] === r.tricks[pid] ? ' hit' : ' miss';
+  if (r.bids && r.tricks && pid in r.tricks) {
+    // Colour, plus a tint and ✗ on misses, so it doesn't rest on telling red
+    // from green.
+    const hit = r.bids[pid] === r.tricks[pid];
+    cls += hit ? ' hit' : ' miss';
+    if (!hit) sub += `<span class="hm" aria-label="${tt('table.miss')}"> ✗</span>`;
+  }
+  // Running totals: the round's own points go underneath.
+  if (run != null && !sub) sub = signed(pts);
   const ovr = Number.isInteger(r.override?.[pid]) ? `<span class="ovr-mark" title="${tt('table.overridden')}" aria-label="${tt('table.overridden')}">✎</span>` : '';
   return `<td class="${cls}"><span class="v">${fmt(v)}${ovr}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</td>`;
 }
@@ -821,11 +874,13 @@ function tableHtml(game, sum, { interactive = true } = {}) {
     return `<th scope="col" class="${lead.has(pid) ? 'lead' : ''}${sum.dealer === pid && !sum.done ? ' dealer' : ''}${short ? ' abbr' : ''}"${short ? ` data-full="${esc(pname(pid))}" title="${esc(pname(pid))}" aria-label="${esc(pname(pid))}" tabindex="0" role="button"` : ''}>
     <span class="pn">${esc(labels[i])}</span>${sum.dealer === pid && !sum.done ? `<span class="deal-mark" title="${tt('game.dealer')}">${icon('cards')}</span>` : ''}</th>`;
   }).join('');
+  const run = settings.running ? Object.fromEntries(game.players.map((pid) => [pid, 0])) : null;
   const rows = sum.rows.map((row) => {
+    if (run && row.scores) for (const pid of game.players) run[pid] += row.scores[pid] ?? 0;
     const title = row.cards != null ? `${t('game.round', { n: row.index + 1 })} · ${t('game.cards', { n: row.cards })}` : t('game.round', { n: row.index + 1 });
     return `<tr${interactive ? ` data-rid="${esc(row.round.id)}" tabindex="0" aria-label="${tt('table.editRow', { n: row.index + 1 })}"` : ''} class="${row.scores ? '' : 'pending-row'}">
       <th scope="row" class="rn" title="${esc(title)}">${row.index + 1}</th>
-      ${game.players.map((pid) => cellHtml(game, row, pid)).join('')}</tr>`;
+      ${game.players.map((pid) => cellHtml(game, row, pid, run && row.scores ? run[pid] : undefined)).join('')}</tr>`;
   }).join('');
   // Totals sit right under the names. The gap line is always there (empty for
   // leaders and before anyone is ahead) so the header never changes height.
@@ -1207,6 +1262,9 @@ function sheetSections(game) {
     const c = f.contract;
     const total = tricksTotal(game, f.index);
     if (c.kurtier && Number.isInteger(c.bid)) out.push(`<p class="contract-line">${contractLine(game, c, f.index)}</p>`);
+    if (c.kurtier && isAllAlone(game, c, f.index)) {
+      out.push(`<div class="pchips star-row"><button type="button" class="pchip" id="star-made">🌟 ${tt('am.starMade')}</button></div>`);
+    }
     if (c.kurtier && c.partner !== undefined) {
       out.push(`<h3>${tt('am.othersTricks')}</h3><div class="entry-list">${order.filter((pid) => pid !== c.kurtier && pid !== c.partner).map((pid) => `
         <div class="entry col" data-row="${pid}">${nameCell(pid)}${chipRow('tricks', pid, 0, total, f.tricks[pid], `${pname(pid)}: ${t('sheet.tricks')}`)}</div>`).join('')}</div>`);
@@ -1262,6 +1320,12 @@ function checkForm(game) {
       if (f.tried) lines.push(tt('sheet.missing', { names: names(order) }));
     } else if (filled.length < order.length) {
       lines.push(tt('sheet.blankZero'));
+    }
+    const want = rulesOf(game).roundTotal;
+    if (want > 0 && filled.length && !invalid.length) {
+      let n = 0;
+      for (const pid of order) n += Number.isInteger(f.scores[pid]) ? f.scores[pid] : 0;
+      lines.push(n === want ? `<span class="okline">${tt('sheet.roundTotalOk', { n })}</span>` : `<span class="warn">${tt('sheet.roundTotal', { n, total: want })}</span>`);
     }
   }
 
@@ -1498,6 +1562,12 @@ sheet.addEventListener('click', async (e) => {
     live.dispatch({ type: 'deleteRound', gid, rid });
     return;
   }
+  if (b.id === 'star-made') {
+    const c = form.contract;
+    for (const pid of state().games[form.gid].players) if (pid !== c.kurtier && pid !== c.partner) form.tricks[pid] = 0;
+    form.dirty = true;
+    return renderSheet();
+  }
   if (b.id === 'both-at-once') {
     form.mode = 'bids+tricks';
     form.tab = 'first';
@@ -1695,12 +1765,19 @@ function openGameMenu() {
     <div class="menu">
       ${item('m-end', game.ended ? 'play' : 'flag', t(game.ended ? 'menu.reopen' : 'menu.end'))}
       ${item('m-rules', 'book', t('menu.rules'))}
+      ${item('m-running', 'table', t(settings.running ? 'menu.perRound' : 'menu.running'))}
       ${item('m-dash', 'tv', t('menu.dashboard'))}
       ${sum.done ? item('m-again', 'plus', t('act.again')) : ''}
       ${item('m-settings', 'gear', t('settings.title'))}
       ${item('m-delete', 'trash', t('menu.delete'), 'danger')}
     </div>`, () => {
     $('#m-rules').onclick = () => openRules(game);
+    $('#m-running').onclick = () => {
+      settings.running = !settings.running;
+      saveAndApply();
+      dlg.close();
+      updateGame();
+    };
     $('#m-dash').onclick = () => { dlg.close(); go(`#/s/${route.sid}/g/${game.id}/dash`); };
     $('#m-again')?.addEventListener('click', () => { dlg.close(); go(`#/s/${route.sid}/new?from=${game.id}`); });
     $('#m-end').onclick = () => {
@@ -1782,6 +1859,7 @@ async function copyLink(url) {
 function openSettings() {
   const themes = ['hytte', 'cozy', 'lys', 'mork', 'kontrast'];
   const recent = store.recentPlayers();
+  const sets = store.ruleSets();
   openDialog('settings', `
     <header class="dlg-head"><h2>${tt('settings.title')}</h2><button type="button" class="icon-btn" data-close data-i18n-title="nav.close">${icon('x')}</button></header>
     <section>
@@ -1800,6 +1878,10 @@ function openSettings() {
       <h3>${tt('settings.recent')}</h3>
       <div class="chips">${recent.map((p) => `<button type="button" class="chip removable" data-forget="${esc(p.name)}" aria-label="${tt('settings.forget', { name: p.name })}">${esc(p.name)} ${icon('x')}</button>`).join('')}</div>
     </section>` : ''}
+    ${sets.length ? `<section>
+      <h3>${tt('settings.ruleSets')}</h3>
+      <div class="chips">${sets.map((x) => `<button type="button" class="chip removable" data-forget-rules="${esc(x.name)}" aria-label="${tt('settings.forget', { name: x.name })}">${esc(x.name)} ${icon('x')}</button>`).join('')}</div>
+    </section>` : ''}
     <section>
       <button type="button" class="btn danger" id="clear-all">${icon('trash')}${tt('settings.clear')}</button>
     </section>
@@ -1809,6 +1891,7 @@ function openSettings() {
     for (const b of $$('[data-theme-pick]', dlg)) b.onclick = () => { settings.theme = b.dataset.themePick; saveAndApply(); openSettings(); };
     $('#wake').onchange = (e) => { settings.wake = e.target.checked; saveAndApply(); updateWake(); };
     for (const b of $$('[data-forget]', dlg)) b.onclick = () => { store.forgetPlayer(b.dataset.forget); b.remove(); };
+    for (const b of $$('[data-forget-rules]', dlg)) b.onclick = () => { store.forgetRuleSet(b.dataset.forgetRules); b.remove(); };
     $('#clear-all').onclick = async () => {
       if (!(await ask(t('settings.clearConfirm'), { ok: t('ask.delete'), danger: true }))) return;
       live?.close();

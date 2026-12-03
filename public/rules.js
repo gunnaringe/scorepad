@@ -49,6 +49,9 @@ export const DEFAULT_RULES = {
   // (0 = no target), or when the game is ended by hand.
   target: 0,
   lowWins: false,
+  // scores: what every round should add up to (0 = no check). A different
+  // sum is only a warning: some games have rounds that break it.
+  roundTotal: 0,
 };
 
 export const PRESETS = {
@@ -65,7 +68,7 @@ const CHOICES = {
   fail: ['minus', 'zero'],
 };
 const CARDS = [1, 52];
-const RANGES = { cardsFixed: CARDS, cardsFrom: CARDS, cardsTurn: CARDS, cardsTo: CARDS, minBid: [0, 52], allAlonePoints: [0, 1000], target: [0, 100000] };
+const RANGES = { cardsFixed: CARDS, cardsFrom: CARDS, cardsTurn: CARDS, cardsTo: CARDS, minBid: [0, 52], allAlonePoints: [0, 1000], target: [0, 100000], roundTotal: [0, 100000] };
 
 export const presetRules = (id) => ({ ...DEFAULT_RULES, ...PRESETS[id] });
 
@@ -76,6 +79,19 @@ export function matchPreset(rules) {
   const r = { ...DEFAULT_RULES, ...rules };
   return PRESET_IDS.find((id) => {
     const p = presetRules(id);
+    return Object.keys(p).every((k) => p[k] === r[k]);
+  }) ?? null;
+}
+
+// The preset these rules are, also when only its card numbers were capped to
+// fit the deck ("Sett maks til N"): Selbuwhist for six is still Selbuwhist.
+export function presetFamily(rules) {
+  const exact = matchPreset(rules);
+  if (exact) return exact;
+  const r = { ...DEFAULT_RULES, ...rules };
+  const max = Math.max(r.cardsFixed, r.cardsFrom, r.cardsTurn, r.cardsTo);
+  return PRESET_IDS.find((id) => {
+    const p = capCards(presetRules(id), max);
     return Object.keys(p).every((k) => p[k] === r[k]);
   }) ?? null;
 }
